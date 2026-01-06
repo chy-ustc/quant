@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -590,6 +592,121 @@ def _extract_anthropic_text(res: Any) -> str:
     return "\n".join(texts).strip()
 
 
+def _truncate_for_log(s: str, max_len: int = 800) -> str:
+    t = str(s or "")
+    if len(t) <= max_len:
+        return t
+    return t[: max(0, int(max_len) - 20)] + "...(truncated)..."
+
+
+def _run_subprocess(
+    args: list[str],
+    *,
+    input_text: Optional[str] = None,
+    timeout_s: float = 120.0,
+) -> tuple[int, str, str]:
+    proc = subprocess.run(
+        args,
+        input=input_text,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=float(timeout_s),
+        check=False,
+    )
+    return int(proc.returncode), str(proc.stdout or ""), str(proc.stderr or "")
+
+
+def _run_claude_cli(
+    *,
+    prompt: str,
+    system: str,
+    model: str,
+    timeout_s: float,
+) -> tuple[bool, str, dict[str, Any]]:
+    exe = shutil.which("claude.cmd") or shutil.which("claude")
+    if not exe:
+        return False, "", {"provider": "claude_cli", "reason": "claude_not_found_in_path"}
+
+    tools = os.environ.get("CLAUDE_CLI_TOOLS", "")
+    permission_mode = os.environ.get("CLAUDE_CLI_PERMISSION_MODE", "bypassPermissions")
+    max_budget = (os.environ.get("CLAUDE_CLI_MAX_BUDGET_USD", "") or "").strip()
+    skip_perms = str(os.environ.get("CLAUDE_CLI_DANGEROUSLY_SKIP_PERMISSIONS", "") or "").strip()
+    skip_perms_flag = skip_perms.lower() in {"1", "true", "yes", "y"}
+
+    args = [
+        exe,
+        "--print",
+        "--output-format",
+        "text",
+        "--no-session-persistence",
+        "--permission-mode",
+        str(permission_mode),
+        "--tools",
+        str(tools),
+        "--system-prompt",
+        str(system),
+    ]
+    if skip_perms_flag:
+        args.append("--dangerously-skip-permissions")
+    if model:
+        args.extend(["--model", str(model)])
+    if max_budget:
+        args.extend(["--max-budget-usd", str(max_budget)])
+
+    rc, out, err = _run_subprocess(args, input_text=prompt, timeout_s=timeout_s)
+    if rc != 0:
+        return False, "", {"provider": "claude_cli", "returncode": rc, "stderr": _truncate_for_log(err)}
+    content = out.strip()
+    if not content:
+        return False, "", {"provider": "claude_cli", "returncode": rc, "reason": "empty_output"}
+    return True, content, {"provider": "claude_cli", "returncode": rc}
+
+
+def _run_codex_cli(
+    *,
+    prompt: str,
+    model: str,
+    timeout_s: float,
+    out_file: Path,
+) -> tuple[bool, str, dict[str, Any]]:
+    exe = shutil.which("codex.cmd") or shutil.which("codex")
+    if not exe:
+        return False, "", {"provider": "codex_cli", "reason": "codex_not_found_in_path"}
+
+    sandbox = (os.environ.get("CODEX_SANDBOX", "") or "").strip() or "read-only"
+    profile = (os.environ.get("CODEX_PROFILE", "") or "").strip()
+
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    if out_file.exists():
+        try:
+            out_file.unlink()
+        except Exception:
+            pass
+
+    args = [exe, "exec", "-"]
+    args.extend(["--output-last-message", str(out_file)])
+    args.extend(["-C", str(Path.cwd())])
+    if sandbox:
+        args.extend(["-s", str(sandbox)])
+    if profile:
+        args.extend(["-p", str(profile)])
+    if model:
+        args.extend(["-m", str(model)])
+
+    rc, _out, err = _run_subprocess(args, input_text=prompt, timeout_s=timeout_s)
+    if rc != 0:
+        return False, "", {"provider": "codex_cli", "returncode": rc, "stderr": _truncate_for_log(err)}
+    try:
+        content = out_file.read_text(encoding="utf-8", errors="replace").strip()
+    except Exception as exc:
+        return False, "", {"provider": "codex_cli", "returncode": rc, "reason": f"read_output_failed: {exc}"}
+    if not content:
+        return False, "", {"provider": "codex_cli", "returncode": rc, "reason": "empty_output"}
+    return True, content, {"provider": "codex_cli", "returncode": rc, "output_file": str(out_file)}
+
+
 def _build_ai_prompt(summary: dict[str, Any]) -> str:
     trades = summary.get("trades", []) or []
     positions = summary.get("positions", []) or []
@@ -738,6 +855,28 @@ def _generate_ai_review(
             content = _extract_anthropic_text(res)
             usage = res.get("usage", {}) if isinstance(res, dict) else {}
             provider_used = "anthropic"
+
+        elif provider_norm in {"claude_cli", "claude-p", "claude_p"}:
+            ok, text, meta = _run_claude_cli(prompt=prompt, system=system, model=model, timeout_s=timeout_s)
+            if not ok:
+                return {"enabled": False, "reason": meta.get("stderr") or meta.get("reason") or "claude_cli_failed", "prompt_file": str(prompt_path)}
+            content = text
+            usage = {"meta": meta}
+            provider_used = "claude_cli"
+
+        elif provider_norm in {"codex_cli", "codex", "codex_exec"}:
+            combined = f"{system}\n\n{prompt}"
+            ok, text, meta = _run_codex_cli(
+                prompt=combined,
+                model=model,
+                timeout_s=timeout_s,
+                out_file=out_dir / "ai_review_codex_last_message.txt",
+            )
+            if not ok:
+                return {"enabled": False, "reason": meta.get("stderr") or meta.get("reason") or "codex_cli_failed", "prompt_file": str(prompt_path)}
+            content = text
+            usage = {"meta": meta}
+            provider_used = "codex_cli"
 
         else:
             raise ValueError(f"unknown llm provider: {provider}")
@@ -1000,8 +1139,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument(
         "--llm-provider",
         default=os.environ.get("REVIEW_LLM_PROVIDER", "openai_chat"),
-        choices=["openai_chat", "openai_responses", "anthropic", "claude"],
-        help="LLM 提供方：openai_chat/openai_responses/anthropic(claude)",
+        choices=["openai_chat", "openai_responses", "anthropic", "claude", "claude_cli", "codex_cli"],
+        help="LLM 提供方：openai_chat/openai_responses/anthropic(claude)/claude_cli/codex_cli",
     )
     p.add_argument("--llm-model", default=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"))
     p.add_argument("--llm-base-url", default=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"))
@@ -1019,15 +1158,24 @@ def main(argv: Optional[list[str]] = None) -> int:
     provider = str(args.llm_provider or "openai_chat").strip().lower()
     llm_model = str(args.llm_model)
     llm_base_url = str(args.llm_base_url)
-    if provider in {"anthropic", "claude"}:
-        if not _argv_has(raw_argv, "--llm-base-url"):
+    model_explicit = _argv_has(raw_argv, "--llm-model")
+    base_url_explicit = _argv_has(raw_argv, "--llm-base-url")
+
+    if provider in {"anthropic", "claude", "claude_cli"}:
+        if not base_url_explicit:
             llm_base_url = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
-        if not _argv_has(raw_argv, "--llm-model"):
+        if not model_explicit:
             llm_model = (
                 os.environ.get("ANTHROPIC_MODEL", "")
                 or os.environ.get("ANTHROPIC_DEFAULT_OPUS_MODEL", "")
-                or "claude-3-5-sonnet-20241022"
+                or ("opus" if provider == "claude_cli" else "claude-3-5-sonnet-20241022")
             )
+
+    if provider in {"codex_cli"}:
+        if not model_explicit:
+            llm_model = ""
+        if not base_url_explicit:
+            llm_base_url = ""
 
     cfg = ReviewConfig(
         userdata=str(args.userdata),

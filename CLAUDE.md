@@ -93,3 +93,32 @@ ruff check src/
 ### Data Flow
 
 Intraday backtests load both minute and daily data feeds. Daily data calculates signals; minute data executes trades. The `__D` suffix convention distinguishes daily feeds (e.g., `513100.XSHG__D`).
+
+## Development Workflow
+
+使用 `/dev-workflow` 启动 Claude + Codex 协作开发工作流。
+
+### 阶段一：方案规划循环
+
+1. Claude 规划方案
+2. 调用 Codex MCP 评审方案
+3. 迭代修改直到 Codex 返回「通过」
+
+### 阶段二：模块执行循环
+
+对每个模块：
+1. Claude 修改代码
+2. 并行评审：
+   - Codex 评审代码修改
+   - Subagent 评审/编写测试用例
+3. 双方通过后进入下一模块
+
+### Codex 评审协议
+
+**评审标准：**
+- 只关注：架构设计、逻辑错误、安全漏洞、性能问题
+- 忽略：代码风格、命名偏好、微小优化建议
+
+**返回格式：**
+- 「通过」：无重大问题
+- 「需修改」+ 问题列表：存在必须修复的问题

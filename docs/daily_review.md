@@ -24,6 +24,10 @@
 - `ANTHROPIC_AUTH_TOKEN`（或 `ANTHROPIC_API_KEY` 二选一）
 - `ANTHROPIC_BASE_URL`（例如你的中转地址）
 - `ANTHROPIC_MODEL`（或设置 `ANTHROPIC_DEFAULT_OPUS_MODEL`）
+  
+如更推荐用 CLI 方式（避免中转 API 协议差异）：
+- Claude Code：`REVIEW_LLM_PROVIDER=claude_cli`（底层调用 `claude -p`）
+- Codex：`REVIEW_LLM_PROVIDER=codex_cli`（底层调用 `codex exec`）
 
 ## 2) 手动运行
 
@@ -35,6 +39,8 @@
   - OpenAI 兼容：`quant-review --llm --llm-provider openai_chat`
   - Codex 中转（responses API）：`quant-review --llm --llm-provider openai_responses`
   - Claude/Anthropic：`quant-review --llm --llm-provider anthropic`
+  - Claude CLI：`quant-review --llm --llm-provider claude_cli`
+  - Codex CLI：`quant-review --llm --llm-provider codex_cli`
 
 也可以直接双击运行：
 - `trading-review.bat`
