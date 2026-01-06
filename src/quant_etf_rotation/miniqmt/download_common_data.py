@@ -120,6 +120,7 @@ def _download_extras(timeout_s: int) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--preset", choices=sorted(PRESETS.keys()), default="core", help="预置清单")
+    parser.add_argument("--no-preset", action="store_true", help="不使用预置清单，仅下载 --codes 指定的代码")
     parser.add_argument("--codes", nargs="*", default=[], help="额外追加的代码列表")
     parser.add_argument("--file", default="", help="从文件读代码（utf-8，每行一个，#开头为注释）")
     parser.add_argument("--period", default="1d", help="周期：tick/1m/5m/15m/1d 等")
@@ -132,7 +133,9 @@ def main() -> int:
     args = parser.parse_args()
 
     start_time = args.start.strip() or _years_start_yyyymmdd(args.years)
-    codes = list(PRESETS[args.preset])
+    codes: list[str] = []
+    if not getattr(args, "no_preset", False):
+        codes = list(PRESETS[args.preset])
     if args.file:
         codes.extend(_read_codes_file(args.file))
     codes.extend(args.codes or [])

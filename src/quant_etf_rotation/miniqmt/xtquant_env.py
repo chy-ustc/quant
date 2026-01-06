@@ -118,13 +118,21 @@ def run_xtdata_snippet(snippet: str, timeout_s: int = 120) -> SnippetResult:
     用于隔离执行，避免某些接口卡死导致主进程挂住。
     snippet 应使用绝对导入（如 from quant_etf_rotation.miniqmt.xtquant_env import ...）。
     """
-    t0 = time.time()
+    # 确保子进程能找到项目 src 目录
+    src_dir = str(Path(__file__).resolve().parent.parent.parent)
+    env = os.environ.copy()
+    pythonpath = env.get("PYTHONPATH", "")
+    if src_dir not in pythonpath:
+        env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{pythonpath}" if pythonpath else src_dir
+
+    t0 = time.perf_counter()
     try:
         proc = subprocess.run(
             [sys.executable, "-c", snippet],
             capture_output=True,
             text=True,
             timeout=timeout_s,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         return SnippetResult(
@@ -132,10 +140,18 @@ def run_xtdata_snippet(snippet: str, timeout_s: int = 120) -> SnippetResult:
             returncode=-1,
             stdout="",
             stderr=f"timeout after {timeout_s}s",
-            elapsed_s=time.time() - t0,
+            elapsed_s=time.perf_counter() - t0,
+        )
+    except OSError as e:
+        return SnippetResult(
+            success=False,
+            returncode=-2,
+            stdout="",
+            stderr=f"subprocess failed: {e}",
+            elapsed_s=time.perf_counter() - t0,
         )
 
-    elapsed = time.time() - t0
+    elapsed = time.perf_counter() - t0
     return SnippetResult(
         success=(proc.returncode == 0),
         returncode=proc.returncode,

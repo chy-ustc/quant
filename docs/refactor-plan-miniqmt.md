@@ -107,7 +107,7 @@ def run_xtdata_snippet(snippet: str, timeout_s: int = 120) -> tuple[bool, str]:
 ```python
 from .data_fetcher import DataFetcher, RealtimeTick
 from .stock_analysis import AnalysisResult, analyze_ohlcv
-from .xtquant_env import ensure_xtquant, import_xtdata
+from .xtquant_env import SnippetResult, ensure_xtquant, import_xtdata, run_xtdata_snippet
 
 __all__ = [
     "DataFetcher",
@@ -116,6 +116,8 @@ __all__ = [
     "analyze_ohlcv",
     "ensure_xtquant",
     "import_xtdata",
+    "run_xtdata_snippet",
+    "SnippetResult",
 ]
 ```
 
@@ -125,7 +127,7 @@ __all__ = [
 |------|--------|--------|
 | 文件数 | 9 | 8 |
 | 重复代码块 | 2 | 0 |
-| 公共 API | 0 | 6 |
+| 公共 API | 0 | 8 |
 
 ## 兼容性与迁移
 
@@ -147,7 +149,7 @@ Codex 指出当前 snippet 使用相对导入会在 `python -c` 下失败。
 **修订**: `run_xtdata_snippet` 返回结构化结果：
 
 ```python
-@dataclass
+@dataclass(frozen=True)
 class SnippetResult:
     success: bool
     returncode: int
