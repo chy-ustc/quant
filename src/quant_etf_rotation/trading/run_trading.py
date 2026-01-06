@@ -42,6 +42,7 @@ try:
 except ImportError:
     pass  # python-dotenv 未安装时跳过
 
+from ..backtest.constants import get_etf_name
 from ..backtest.etf_rotation_engine import RotationSignal, select_rotation_target
 from ..miniqmt.data_fetcher import DataFetcher
 from ..miniqmt.xtquant_env import ensure_xtquant
@@ -56,26 +57,6 @@ def _default_pool() -> tuple[str, ...]:
         "511220.XSHG",  # 城投债ETF
         "511880.XSHG",  # 银华日利（防御ETF）
     )
-
-
-# ETF 名称映射
-ETF_NAMES: dict[str, str] = {
-    "159915.XSHE": "创业板ETF",
-    "159915.SZ": "创业板ETF",
-    "518880.XSHG": "黄金ETF",
-    "518880.SH": "黄金ETF",
-    "513100.XSHG": "纳指ETF",
-    "513100.SH": "纳指ETF",
-    "511220.XSHG": "城投债ETF",
-    "511220.SH": "城投债ETF",
-    "511880.XSHG": "银华日利",
-    "511880.SH": "银华日利",
-}
-
-
-def _get_etf_name(code: str) -> str:
-    """获取 ETF 名称，未知则返回代码"""
-    return ETF_NAMES.get(code, code)
 
 
 def convert_jq_to_xt(code: str) -> str:
@@ -465,14 +446,14 @@ def _format_signal_message(sig: RotationSignal, *, topn: int = 5, html: bool = T
     if sig.scored:
         ranked = sorted(sig.scored.items(), key=lambda kv: kv[1].score, reverse=True)[: int(topn)]
         for code, m in ranked:
-            name = _get_etf_name(code)
+            name = get_etf_name(code)
             lines.append(f"- {name}({code}): score={m.score:.4f}")
     return "\n".join(lines)
 
 
 def _format_signal_html(sig: RotationSignal, *, topn: int = 5) -> str:
     """生成 HTML 格式的信号消息"""
-    target_name = _get_etf_name(sig.target) if sig.target else "空仓"
+    target_name = get_etf_name(sig.target) if sig.target else "空仓"
     target_code = sig.target or ""
     gen_time = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
 
@@ -488,7 +469,7 @@ def _format_signal_html(sig: RotationSignal, *, topn: int = 5) -> str:
     if sig.scored:
         ranked = sorted(sig.scored.items(), key=lambda kv: kv[1].score, reverse=True)[: int(topn)]
         for i, (code, m) in enumerate(ranked, 1):
-            name = _get_etf_name(code)
+            name = get_etf_name(code)
             color = "#e74c3c" if i == 1 else "#333"
             html += f"""<tr><td>{i}</td><td style="color:{color};">{name}</td><td>{code}</td>"""
             html += f"""<td>{m.score:.4f}</td><td>{m.annualized_returns:.2%}</td><td>{m.r_squared:.4f}</td></tr>"""
@@ -826,7 +807,7 @@ def cmd_stoploss(args) -> int:
                 holdings.append(
                     {
                         "code": code_xt,
-                        "name": _get_etf_name(code_xt),
+                        "name": get_etf_name(code_xt),
                         "vol": int(vol),
                         "avg": 0.0,
                         "px": 0.0,
@@ -849,7 +830,7 @@ def cmd_stoploss(args) -> int:
                 holdings.append(
                     {
                         "code": code_xt,
-                        "name": _get_etf_name(code_xt),
+                        "name": get_etf_name(code_xt),
                         "vol": int(vol),
                         "avg": float(avg),
                         "px": 0.0,
@@ -888,7 +869,7 @@ def cmd_stoploss(args) -> int:
             holdings.append(
                 {
                     "code": code_xt,
-                    "name": _get_etf_name(code_xt),
+                    "name": get_etf_name(code_xt),
                     "vol": int(vol),
                     "avg": float(avg),
                     "px": float(px),

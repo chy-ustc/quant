@@ -38,17 +38,14 @@ try:
 except ImportError:
     pass
 
+from ..backtest.constants import get_etf_name
 from ..miniqmt.data_fetcher import DataFetcher
 from ..miniqmt.xtquant_env import ensure_xtquant
-from .run_trading import ETF_NAMES, convert_xt_to_jq
+from .run_trading import convert_xt_to_jq
 
 
 def _argv_has(arg_list: list[str], flag: str) -> bool:
     return any(a == flag or a.startswith(flag + "=") for a in arg_list)
-
-
-def _get_etf_name(code: str) -> str:
-    return ETF_NAMES.get(code, code)
 
 
 def _parse_hhmm(s: str) -> tuple[int, int]:
@@ -233,7 +230,7 @@ def _query_positions(trader, account) -> list[dict[str, Any]]:
         vol_can_use = _to_int(_first_attr(p, ("can_use_volume", "available_volume", "enable_volume"), vol_total))
         avg = _to_float(_first_attr(p, ("avg_price", "avg_cost", "cost_price", "open_price", "m_dOpenPrice"), 0.0))
         last = _to_float(_first_attr(p, ("last_price", "market_price", "cur_price", "price"), 0.0))
-        name = str(_first_attr(p, ("stock_name", "name", "security_name"), "") or "") or _get_etf_name(code)
+        name = str(_first_attr(p, ("stock_name", "name", "security_name"), "") or "") or get_etf_name(code)
         rows.append(
             {
                 "code": code,
@@ -326,7 +323,7 @@ def _extract_trades_for_date(trades: list[Any], review_date: date) -> list[dict[
         remark = _first_attr(t, ("remark", "memo", "comment"), "")
         commission = _to_float(_first_attr(t, ("commission", "fee", "cost"), 0.0))
         tax = _to_float(_first_attr(t, ("tax", "stamp_tax"), 0.0))
-        name = str(_first_attr(t, ("stock_name", "name", "security_name"), "") or "") or _get_etf_name(code)
+        name = str(_first_attr(t, ("stock_name", "name", "security_name"), "") or "") or get_etf_name(code)
 
         signed_amount = float(amount) * (-1.0 if side == "SELL" else 1.0)
         rows.append(

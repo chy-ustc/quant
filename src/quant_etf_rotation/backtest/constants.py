@@ -8,8 +8,9 @@ ETF 常量定义（backtest 模块）
 
 from __future__ import annotations
 
-# ETF 代码到名称的映射
+# ETF 代码到名称的映射（支持 JQ 码和 xt 码）
 ETF_NAMES: dict[str, str] = {
+    # JoinQuant 格式 (.XSHG/.XSHE)
     "159915.XSHE": "创业板ETF",
     "518880.XSHG": "黄金ETF",
     "513100.XSHG": "纳指ETF",
@@ -21,6 +22,18 @@ ETF_NAMES: dict[str, str] = {
     "513500.XSHG": "标普500ETF",
     "159920.XSHE": "恒生ETF",
     "588000.XSHG": "科创50ETF",
+    # xtquant 格式 (.SH/.SZ)
+    "159915.SZ": "创业板ETF",
+    "518880.SH": "黄金ETF",
+    "513100.SH": "纳指ETF",
+    "511220.SH": "城投债ETF",
+    "511880.SH": "银华日利",
+    "510300.SH": "沪深300ETF",
+    "510500.SH": "中证500ETF",
+    "510050.SH": "上证50ETF",
+    "513500.SH": "标普500ETF",
+    "159920.SZ": "恒生ETF",
+    "588000.SH": "科创50ETF",
 }
 
 
