@@ -12,13 +12,10 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
-from datetime import date, timedelta
 import time
+from datetime import date, timedelta
 
-from xtquant_env import ensure_xtquant
-
-ensure_xtquant()
-from xtquant import xtdata
+from .xtquant_env import import_xtdata
 
 
 def _yyyymmdd(d: date) -> str:
@@ -32,7 +29,7 @@ def _ts(d: date, hhmmss: str) -> str:
 def _try_download_and_read(code: str, period: str, start_time: str, end_time: str, timeout_s: int) -> tuple[bool, str]:
     # 使用子进程隔离，避免某些接口卡死导致整个探测脚本挂住
     snippet = f"""
-from xtquant_env import ensure_xtquant
+from .xtquant_env import ensure_xtquant
 ensure_xtquant()
 from xtquant import xtdata
 import math
@@ -102,6 +99,7 @@ def main() -> int:
     parser.add_argument("--probe-extras", action="store_true", help="额外探测基础数据接口（可能较慢/可能不支持）")
     args = parser.parse_args()
 
+    xtdata = import_xtdata()
     xtdata.enable_hello = False
     xtdata.connect()
     print(f"[INFO] data_dir: {xtdata.get_data_dir()}")
@@ -166,7 +164,7 @@ def main() -> int:
     print("\n[INFO] probing extras:")
     for name, call in extras:
         snippet = (
-            "from xtquant_env import ensure_xtquant\n"
+            "from quant_etf_rotation.miniqmt.xtquant_env import ensure_xtquant\n"
             "ensure_xtquant()\n"
             "from xtquant import xtdata\n"
             "xtdata.enable_hello=False\n"

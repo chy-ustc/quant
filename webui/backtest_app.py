@@ -20,11 +20,11 @@ from typing import Optional
 
 import pandas as pd
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import streamlit as st
+from plotly.subplots import make_subplots
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-BACKTEST_ENTRY = REPO_ROOT / "src" / "backtest" / "run_backtest.py"
+BACKTEST_ENTRY = REPO_ROOT / "src" / "quant_etf_rotation" / "backtest" / "run_backtest.py"
 
 # ============== 工具函数 ==============
 
@@ -51,8 +51,17 @@ def _read_tail(path: Path, max_lines: int = 200) -> str:
     if not path.exists():
         return ""
     try:
-        data = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        return "\n".join(data[-max_lines:])
+        # 先尝试二进制读取，然后用多种编码解码
+        raw = path.read_bytes()
+        for enc in ["utf-8", "gbk", "gb2312", "latin-1"]:
+            try:
+                text = raw.decode(enc, errors="replace")
+                break
+            except Exception:
+                continue
+        else:
+            text = raw.decode("utf-8", errors="replace")
+        return "\n".join(text.splitlines()[-max_lines:])
     except Exception:
         return ""
 
@@ -71,8 +80,54 @@ def _extract_error_summary(log_tail: str) -> Optional[str]:
     return None
 
 
+def _parse_progress_from_log(log_path: Path) -> tuple[str, float]:
+    """从日志解析当前进度，返回 (状态描述, 进度百分比 0-1)"""
+    if not log_path.exists():
+        return "准备中...", 0.0
+
+    try:
+        raw = log_path.read_bytes()[-8000:]  # 只读最后8KB
+        for enc in ["utf-8", "gbk", "latin-1"]:
+            try:
+                text = raw.decode(enc, errors="replace")
+                break
+            except Exception:
+                continue
+        else:
+            text = ""
+
+        lines = text.splitlines()
+
+        # 检查是否完成
+        for line in reversed(lines):
+            if "报告输出:" in line or "累计收益:" in line:
+                return "生成报告中...", 0.95
+            if "========" in line and "ETF 轮动策略回测" in text:
+                return "计算指标中...", 0.90
+
+        # 统计数据加载进度
+        loaded_count = sum(1 for line in lines if "数据加载完成:" in line)
+        if loaded_count > 0:
+            # 假设需要加载10个数据源（5个ETF x 2种周期）
+            progress = min(0.3 + loaded_count * 0.05, 0.5)
+            return f"加载数据中... ({loaded_count}个)", progress
+
+        # 检查交易记录
+        trade_count = sum(1 for line in lines if "买入成交" in line or "卖出成交" in line)
+        if trade_count > 0:
+            return f"回测执行中... ({trade_count}笔交易)", min(0.5 + trade_count * 0.01, 0.85)
+
+        # 检查下载状态
+        if any("缓存缺失/刷新下载" in line for line in lines):
+            return "下载数据中...", 0.2
+
+        return "初始化中...", 0.1
+    except Exception:
+        return "运行中...", 0.5
+
+
 def _parse_metrics_from_md(md_text: str) -> dict:
-    """从 markdown 报告中提取关键指标"""
+    """从 markdown 报告中提取所有指标"""
     metrics = {}
     lines = md_text.splitlines()
     for line in lines:
@@ -81,19 +136,26 @@ def _parse_metrics_from_md(md_text: str) -> dict:
             if len(parts) >= 2:
                 key = parts[0]
                 val = parts[1]
-                # 注意：要精确匹配，避免"基准累计收益"匹配到"累计收益"
-                if key == "累计收益":
-                    metrics["total_return"] = val
-                elif key == "年化收益":
-                    metrics["annual_return"] = val
-                elif key == "最大回撤":
-                    metrics["max_drawdown"] = val
-                elif key == "夏普比率" or key == "Sharpe":
-                    metrics["sharpe"] = val
-                elif key == "胜率":
-                    metrics["win_rate"] = val
-                elif key == "交易次数":
-                    metrics["trade_count"] = val
+                # 映射所有指标
+                key_map = {
+                    "初始资金": "initial_cash",
+                    "结束资金": "final_cash",
+                    "累计收益": "total_return",
+                    "年化收益": "annual_return",
+                    "年化波动": "annual_vol",
+                    "夏普比率": "sharpe",
+                    "最大回撤": "max_drawdown",
+                    "基准累计收益": "bench_return",
+                    "超额收益": "excess_return",
+                    "交易次数": "trade_count",
+                    "胜率": "win_rate",
+                    "累计手续费": "commission",
+                    "Alpha(年化)": "alpha",
+                    "Beta": "beta",
+                    "信息比率(IR)": "info_ratio",
+                }
+                if key in key_map:
+                    metrics[key_map[key]] = val
     return metrics
 
 
@@ -208,11 +270,20 @@ def _job_running(job: JobState) -> bool:
     if time.time() - job.start_ts < 3:
         return True
     try:
+        # 使用 tasklist 检查进程，处理编码问题
         proc = subprocess.run(
             ["tasklist", "/FI", f"PID eq {job.pid}"],
-            capture_output=True, text=True, encoding="utf-8",
+            capture_output=True,
         )
-        return str(job.pid) in (proc.stdout or "")
+        # 尝试多种编码解码
+        stdout = ""
+        for enc in ["gbk", "utf-8", "latin-1"]:
+            try:
+                stdout = proc.stdout.decode(enc)
+                break
+            except Exception:
+                continue
+        return str(job.pid) in stdout
     except Exception:
         return False
 
@@ -226,7 +297,7 @@ def _stop_job(job: JobState) -> None:
 
 def _start_job(cmd: list[str], out_dir: Path) -> JobState:
     log_path = out_dir / "run.log"
-    log_f = open(log_path, "w", encoding="utf-8", errors="replace")
+    log_f = open(log_path, "wb")  # 使用二进制模式避免编码问题
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
@@ -235,10 +306,10 @@ def _start_job(cmd: list[str], out_dir: Path) -> JobState:
         cwd=str(REPO_ROOT),
         stdout=log_f,
         stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
         env=env,
     )
+    # 保存文件句柄引用，进程结束后由 _stop_job 或 GC 关闭
+    proc._log_file = log_f
     return JobState(pid=int(proc.pid), out_dir=str(out_dir), log_path=str(log_path), start_ts=time.time())
 
 
@@ -251,35 +322,6 @@ def main():
         layout="wide",
         initial_sidebar_state="expanded"
     )
-
-    # 自定义样式
-    st.markdown("""
-    <style>
-    .metric-card {
-        padding: 1rem;
-        border-radius: 0.75rem;
-        text-align: center;
-        color: white;
-        margin: 0.25rem;
-    }
-    .metric-card h3 {
-        font-size: 0.85rem;
-        margin-bottom: 0.5rem;
-        opacity: 0.9;
-    }
-    .metric-card p {
-        font-size: 1.5rem;
-        font-weight: bold;
-        margin: 0;
-    }
-    .card-green { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); }
-    .card-blue { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
-    .card-red { background: linear-gradient(135deg, #eb3349 0%, #f45c43 100%); }
-    .card-orange { background: linear-gradient(135deg, #f7971e 0%, #ffd200 100%); }
-    .card-purple { background: linear-gradient(135deg, #8E2DE2 0%, #4A00E0 100%); }
-    .card-cyan { background: linear-gradient(135deg, #00c6fb 0%, #005bea 100%); }
-    </style>
-    """, unsafe_allow_html=True)
 
     # 标题
     st.title("📈 ETF 轮动策略回测")
@@ -326,10 +368,11 @@ def main():
 
         period = st.selectbox(
             "K线周期",
-            options=["1d", "5m", "15m", "60m"],
+            options=["1d", "1m", "5m", "15m", "60m"],
             index=0,
             format_func=lambda x: {
                 "1d": "日线 (推荐)",
+                "1m": "1分钟",
                 "5m": "5分钟",
                 "15m": "15分钟",
                 "60m": "60分钟"
@@ -347,10 +390,10 @@ def main():
 
         # 操作按钮
         col_a, col_b = st.columns(2)
-        run_clicked = col_a.button("🚀 运行回测", use_container_width=True, type="primary")
-        stop_clicked = col_b.button("⏹️ 停止", use_container_width=True, disabled=st.session_state.job is None)
+        run_clicked = col_a.button("🚀 运行回测", type="primary")
+        stop_clicked = col_b.button("⏹️ 停止", disabled=st.session_state.job is None)
 
-        if st.button("🗑️ 清空结果", use_container_width=True):
+        if st.button("🗑️ 清空结果"):
             st.session_state.job = None
             st.rerun()
 
@@ -418,8 +461,9 @@ def main():
     # 状态栏
     if running:
         elapsed = time.time() - job.start_ts
-        st.info(f"⏳ 回测运行中... 已耗时 {elapsed:.0f} 秒")
-        st.progress(min(elapsed / 120, 0.95))
+        status_text, progress_pct = _parse_progress_from_log(log_path)
+        st.info(f"⏳ {status_text} 已耗时 {elapsed:.0f} 秒")
+        st.progress(progress_pct)
         time.sleep(2)
         st.rerun()
     else:
@@ -430,10 +474,11 @@ def main():
                 if md_path.exists():
                     break
 
+        elapsed = time.time() - job.start_ts
         if md_path.exists():
-            st.success("✅ 回测完成")
+            st.success(f"✅ 回测完成，总耗时 {elapsed:.1f} 秒")
         else:
-            st.error("❌ 回测失败，请查看日志")
+            st.error(f"❌ 回测失败（耗时 {elapsed:.1f} 秒），请查看日志")
 
     # 结果展示
     tabs = st.tabs(["📊 概览", "📈 图表", "📋 明细", "📝 日志"])
@@ -444,27 +489,25 @@ def main():
             md_text = _read_text(md_path)
             metrics = _parse_metrics_from_md(md_text)
 
-            # 指标卡片 - 使用自定义HTML
-            st.subheader("关键指标")
+            # 回测区间信息
+            st.info(f"📅 回测区间：{start} ~ {end} | 💰 初始资金：{cash:,} 元")
 
-            metric_items = [
-                ("累计收益", metrics.get("total_return", "-"), "card-green"),
-                ("年化收益", metrics.get("annual_return", "-"), "card-blue"),
-                ("最大回撤", metrics.get("max_drawdown", "-"), "card-red"),
-                ("夏普比率", metrics.get("sharpe", "-"), "card-orange"),
-                ("胜率", metrics.get("win_rate", "-"), "card-purple"),
-                ("交易次数", metrics.get("trade_count", "-"), "card-cyan"),
-            ]
+            # 指标卡片
+            cols = st.columns(3)
+            with cols[0]:
+                st.metric("累计收益", metrics.get("total_return", "-"))
+            with cols[1]:
+                st.metric("年化收益", metrics.get("annual_return", "-"))
+            with cols[2]:
+                st.metric("最大回撤", metrics.get("max_drawdown", "-"))
 
-            cols = st.columns(6)
-            for col, (label, value, card_class) in zip(cols, metric_items):
-                with col:
-                    st.markdown(f"""
-                    <div class="metric-card {card_class}">
-                        <h3>{label}</h3>
-                        <p>{value}</p>
-                    </div>
-                    """, unsafe_allow_html=True)
+            cols2 = st.columns(3)
+            with cols2[0]:
+                st.metric("夏普比率", metrics.get("sharpe", "-"))
+            with cols2[1]:
+                st.metric("胜率", metrics.get("win_rate", "-"))
+            with cols2[2]:
+                st.metric("交易次数", metrics.get("trade_count", "-"))
 
             st.divider()
 
@@ -479,7 +522,7 @@ def main():
                 etf_display["total_pnl"] = etf_display["total_pnl"].apply(lambda x: f"{x:,.2f}")
                 etf_display["pnl_contribution"] = etf_display["pnl_contribution"].apply(lambda x: f"{x:.1f}%")
                 etf_display.columns = ["ETF代码", "名称", "交易次数", "盈利次数", "胜率", "总盈亏", "收益贡献"]
-                st.dataframe(etf_display, use_container_width=True, hide_index=True)
+                st.dataframe(etf_display, hide_index=True)
 
                 # 饼图展示收益贡献（使用名称作为标签）
                 labels = etf_df["name"] if "name" in etf_df.columns else etf_df["code"]
@@ -495,13 +538,58 @@ def main():
                     height=350,
                     margin=dict(l=20, r=20, t=50, b=20)
                 )
-                st.plotly_chart(fig_pie, use_container_width=True)
+                st.plotly_chart(fig_pie)
 
             st.divider()
 
-            # 完整报告
+            # 完整报告 - 用组件展示
             with st.expander("📄 完整报告", expanded=False):
-                st.markdown(md_text)
+                # 资金信息
+                st.subheader("💰 资金概况")
+                c1, c2 = st.columns(2)
+                c1.metric("初始资金", metrics.get("initial_cash", "-"))
+                c2.metric("结束资金", metrics.get("final_cash", "-"))
+
+                st.divider()
+
+                # 收益指标
+                st.subheader("📈 收益指标")
+                r1, r2, r3 = st.columns(3)
+                r1.metric("累计收益", metrics.get("total_return", "-"))
+                r2.metric("年化收益", metrics.get("annual_return", "-"))
+                r3.metric("超额收益", metrics.get("excess_return", "-"))
+
+                r4, r5, r6 = st.columns(3)
+                r4.metric("基准收益", metrics.get("bench_return", "-"))
+                r5.metric("年化波动", metrics.get("annual_vol", "-"))
+                r6.metric("最大回撤", metrics.get("max_drawdown", "-"))
+
+                st.divider()
+
+                # 风险指标
+                st.subheader("📊 风险指标")
+                k1, k2, k3, k4 = st.columns(4)
+                k1.metric("夏普比率", metrics.get("sharpe", "-"))
+                k2.metric("Alpha", metrics.get("alpha", "-"))
+                k3.metric("Beta", metrics.get("beta", "-"))
+                k4.metric("信息比率", metrics.get("info_ratio", "-"))
+
+                st.divider()
+
+                # 交易统计
+                st.subheader("🔄 交易统计")
+                t1, t2, t3 = st.columns(3)
+                t1.metric("交易次数", metrics.get("trade_count", "-"))
+                t2.metric("胜率", metrics.get("win_rate", "-"))
+                t3.metric("累计手续费", metrics.get("commission", "-"))
+
+                st.divider()
+
+                # 权益曲线图
+                st.subheader("📉 权益曲线")
+                img_path = out_dir / "equity_drawdown.png"
+                if img_path.exists():
+                    st.image(str(img_path))
         else:
             if not running:
                 tail = _read_tail(log_path, max_lines=400)
@@ -515,7 +603,7 @@ def main():
         if csv_path.exists():
             df = _load_timeseries(csv_path)
             fig = _plot_equity_and_drawdown(df)
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig)
         else:
             st.info("等待回测完成...")
 
@@ -524,10 +612,23 @@ def main():
         if csv_path.exists():
             df = _load_timeseries(csv_path)
 
+            # 列名中文化
+            col_map = {
+                "strategy_ret": "策略日收益",
+                "strategy_curve": "策略净值",
+                "strategy_equity": "策略权益",
+                "bench_close": "基准收盘",
+                "bench_ret": "基准日收益",
+                "bench_curve": "基准净值",
+                "drawdown": "回撤",
+            }
+            df_display = df.copy()
+            df_display.columns = [col_map.get(c, c) for c in df_display.columns]
+
             col1, col2 = st.columns([1, 1])
             with col1:
                 st.subheader("每日数据")
-                st.dataframe(df.tail(30), use_container_width=True)
+                st.dataframe(df_display.tail(30))
 
             with col2:
                 st.subheader("统计摘要")

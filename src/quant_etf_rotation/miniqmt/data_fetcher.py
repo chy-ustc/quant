@@ -6,15 +6,13 @@ Data Fetcher - 通过 miniQMT/xtquant 获取行情数据（历史K线 + 实时Ti
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Optional
 
 import pandas as pd
 
-from xtquant_env import ensure_xtquant
-
-ensure_xtquant()
-from xtquant import xtdata
+from .xtquant_env import import_xtdata
 
 
 @dataclass(frozen=True)
@@ -31,23 +29,36 @@ class RealtimeTick:
 
 class DataFetcher:
     def __init__(self, quiet: bool = True) -> None:
-        ensure_xtquant()
+        self._xtdata = import_xtdata()
         if quiet:
             try:
-                xtdata.enable_hello = False
+                self._xtdata.enable_hello = False
             except Exception:
                 pass
 
     def connect(self) -> None:
-        xtdata.connect()
+        # xtquant 新版本用 reconnect 替代 connect；行情服务刚启动时可能短暂不可用，这里做轻量重试。
+        last_exc: Optional[BaseException] = None
+        for _ in range(3):
+            try:
+                if hasattr(self._xtdata, "reconnect"):
+                    self._xtdata.reconnect()
+                elif hasattr(self._xtdata, "connect"):
+                    self._xtdata.connect()
+                return
+            except BaseException as exc:  # noqa: BLE001 - 连接异常类型不稳定
+                last_exc = exc
+                time.sleep(2.0)
+        if last_exc is not None:
+            raise last_exc
 
     def download_history(self, code: str, period: str = "1d", start_time: str = "") -> None:
         self.connect()
-        xtdata.download_history_data(code, period, start_time=start_time)
+        self._xtdata.download_history_data(code, period, start_time=start_time)
 
     def get_kline_data(self, code: str, period: str = "1d", count: int = 300) -> pd.DataFrame:
         self.connect()
-        data = xtdata.get_market_data(
+        data = self._xtdata.get_market_data(
             stock_list=[code],
             period=period,
             count=count,
@@ -80,7 +91,7 @@ class DataFetcher:
 
     def get_realtime_tick(self, code: str) -> Optional[RealtimeTick]:
         self.connect()
-        data = xtdata.get_full_tick([code])
+        data = self._xtdata.get_full_tick([code])
         if not data or code not in data:
             return None
         tick = data[code] or {}

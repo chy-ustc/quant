@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-基于日线 OHLCV 的技术面分析（均线/MACD/RSI/ATR）。
+基于日线 OHLCV 的技术面分析（均线/MACD/RSI/ATR，miniqmt 工具模块）。
 注意：输出仅供研究与风控参考，不构成投资建议。
 """
 
@@ -155,4 +155,3 @@ def analyze_ohlcv(df: pd.DataFrame, cost_price: Optional[float] = None) -> Analy
     summary = "；".join(reasons[:6])
 
     return AnalysisResult(as_of=as_of, close=close, signal=signal, score=score, summary=summary, levels=levels)
-

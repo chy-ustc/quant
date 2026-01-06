@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -14,15 +13,10 @@ import pandas as pd
 
 # 允许直接从仓库根目录运行
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / "src" / "backtest"))
-sys.path.insert(0, str(REPO_ROOT / "src" / "miniqmt"))
+sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from xtquant_env import ensure_xtquant  # noqa: E402
-
-ensure_xtquant()
-from xtquant import xtdata  # noqa: E402
-
-from xtquant_data_feed import convert_jq_to_xt  # noqa: E402
+from quant_etf_rotation.backtest.xtquant_data_feed import convert_jq_to_xt  # noqa: E402
+from quant_etf_rotation.miniqmt.xtquant_env import import_xtdata  # noqa: E402
 
 
 def download_and_save_data(
@@ -36,6 +30,7 @@ def download_and_save_data(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     xt_code = convert_jq_to_xt(code)
+    xtdata = import_xtdata()
     xtdata.enable_hello = False
     xtdata.connect()
 
@@ -88,4 +83,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

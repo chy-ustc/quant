@@ -3,6 +3,8 @@ backtrader>=1.9.78
 pandas>=1.5.0
 numpy>=1.21.0
 matplotlib>=3.5.0
+openpyxl>=3.1.0
+defusedxml>=0.7.1
 
 # WebUI (optional)
 streamlit>=1.28.0

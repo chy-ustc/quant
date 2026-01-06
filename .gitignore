@@ -22,8 +22,11 @@ wheels/
 
 # Virtual Environment
 venv/
+.venv/
 ENV/
 env/
+.pytest_cache/
+.ruff_cache/
 
 # IDE
 .vscode/
@@ -34,6 +37,10 @@ env/
 
 # Claude
 .claude/
+
+# Environment config (contains secrets)
+.env
+.env.local
 
 # Data files
 data/
@@ -54,3 +61,4 @@ docs/output*/
 .DS_Store
 Thumbs.db
 nul
+.coverage

@@ -11,9 +11,8 @@ from __future__ import annotations
 
 import argparse
 
-from data_fetcher import DataFetcher
-
-from xtquant import xtdata
+from .data_fetcher import DataFetcher
+from .xtquant_env import import_xtdata
 
 
 def main() -> int:
@@ -27,6 +26,7 @@ def main() -> int:
     fetcher = DataFetcher()
     fetcher.connect()
 
+    xtdata = import_xtdata()
     print(f"[INFO] 数据目录: {xtdata.get_data_dir()}")
 
     for code in args.codes:
@@ -50,4 +50,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

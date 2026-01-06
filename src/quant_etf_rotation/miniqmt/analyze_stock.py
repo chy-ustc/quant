@@ -13,8 +13,8 @@ from __future__ import annotations
 import argparse
 import math
 
-from data_fetcher import DataFetcher
-from stock_analysis import analyze_ohlcv
+from .data_fetcher import DataFetcher
+from .stock_analysis import analyze_ohlcv
 
 
 def _fmt(v: float) -> str:
@@ -61,4 +61,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

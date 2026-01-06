@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-回测报告生成模块
+回测报告生成模块（quant_etf_rotation.backtest）
 
 功能：
 - 计算回测指标（收益、回撤、夏普等）
@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any, Optional
 
 import backtrader as bt
-
 
 # ETF 代码到名称的映射
 ETF_NAMES = {
@@ -173,6 +172,14 @@ class BacktestReporter:
 
         peak = df["strategy_curve"].cummax()
         df["drawdown"] = df["strategy_curve"] / peak - 1.0
+
+        # warmup/额外历史可能被加载进回测引擎，这里只统计配置区间内的数据
+        try:
+            start = pd.to_datetime(self.cfg.start)
+            end = pd.to_datetime(self.cfg.end)
+            df = df[(df.index >= start) & (df.index <= end)]
+        except Exception:
+            pass
         return df
 
     def _calc_metrics(self, df):

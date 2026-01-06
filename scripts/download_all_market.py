@@ -5,18 +5,17 @@
 """
 
 import sys
-import os
 import time
 from datetime import date, timedelta
+from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "miniqmt"))
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from xtquant_env import ensure_xtquant
-ensure_xtquant()
-from xtquant import xtdata
+from quant_etf_rotation.miniqmt.xtquant_env import import_xtdata
 
 
-def download_sector(sector_name: str, period: str, years: int):
+def download_sector(xtdata, sector_name: str, period: str, years: int):
     """下载指定板块的数据"""
     start_time = (date.today() - timedelta(days=365 * years)).strftime("%Y%m%d")
 
@@ -53,6 +52,7 @@ def download_sector(sector_name: str, period: str, years: int):
 
 
 def main():
+    xtdata = import_xtdata()
     xtdata.enable_hello = False
     xtdata.connect()
     print(f"数据目录: {xtdata.get_data_dir()}", flush=True)
@@ -74,13 +74,13 @@ def main():
 
     for idx, sector in enumerate(sectors, 1):
         print(f"\n>>> 正在处理 [{idx}/{len(sectors)}]: {sector}", flush=True)
-        ok, fail = download_sector(sector, period, years)
+        ok, fail = download_sector(xtdata, sector, period, years)
         total_ok += ok
         total_fail += fail
 
     total_time = time.time() - global_start
     print(f"\n{'='*60}", flush=True)
-    print(f"全部完成!", flush=True)
+    print("全部完成!", flush=True)
     print(f"总计: 成功 {total_ok}, 失败 {total_fail}", flush=True)
     print(f"总耗时: {total_time:.1f}s ({total_time/60:.1f}分钟)", flush=True)
     print(f"{'='*60}", flush=True)

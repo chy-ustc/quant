@@ -17,10 +17,10 @@ from pathlib import Path
 import backtrader as bt
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / "src" / "backtest"))
+sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from etf_rotation_strategy import ETFRotationStrategy  # noqa: E402
-from reporting import BacktestReporter, ReportConfig  # noqa: E402
+from quant_etf_rotation.backtest.etf_rotation_strategy import ETFRotationStrategy  # noqa: E402
+from quant_etf_rotation.backtest.reporting import BacktestReporter, ReportConfig  # noqa: E402
 
 
 def _parse_date_ymd(s: str) -> datetime:
@@ -117,4 +117,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

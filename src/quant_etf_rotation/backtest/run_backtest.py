@@ -20,8 +20,18 @@ from typing import Iterable, Optional
 
 import backtrader as bt
 
-from etf_rotation_strategy import ETFRotationStrategy
-from reporting import BacktestReporter, ReportConfig
+from .etf_rotation_strategy import ETFRotationStrategy
+from .reporting import BacktestReporter, ReportConfig
+
+# Load `.env` (mainly for `XTQUANT_PATH`) so backtest can run directly.
+try:
+    from dotenv import load_dotenv
+
+    _env_file = Path(__file__).resolve().parents[3] / ".env"
+    if _env_file.exists():
+        load_dotenv(_env_file, override=False)
+except ImportError:
+    pass
 
 
 def _stdout_utf8() -> None:
@@ -45,6 +55,7 @@ class BacktestConfig:
     period: str
     trade_time: str
     warmup_days: int
+    no_rebuy_after_stop: bool
 
     commission_rate: float
     min_commission: float
@@ -65,26 +76,32 @@ class JQMinCommission(bt.CommInfoBase):
 
 
 def _add_data_feeds(cerebro: bt.Cerebro, cfg: BacktestConfig) -> None:
-    from xtquant_data_feed import XtQuantDataFeed
+    from .xtquant_data_feed import XtQuantDataFeed
 
     is_intraday = cfg.period.endswith("m") or cfg.period.endswith("h") or cfg.period == "tick"
+    warmup_from = cfg.start - timedelta(days=max(0, int(cfg.warmup_days)))
 
-    for code in cfg.etf_pool:
+    # Backtrader 以第一个 data 作为“时钟”，若第一个标的历史较短会导致策略实际回测区间被截断。
+    # 这里优先把 benchmark 放到第一个，以保证尽可能覆盖完整的 start~end 区间。
+    codes = list(cfg.etf_pool)
+    if cfg.benchmark in codes:
+        codes = [cfg.benchmark] + [c for c in codes if c != cfg.benchmark]
+
+    for code in codes:
         cerebro.adddata(
             XtQuantDataFeed(
                 dataname=code,
-                fromdate=cfg.start,
+                fromdate=cfg.start if is_intraday else warmup_from,
                 todate=cfg.end,
                 period=cfg.period,
             ),
             name=code,
         )
         if is_intraday:
-            daily_from = cfg.start - timedelta(days=max(0, int(cfg.warmup_days)))
             cerebro.adddata(
                 XtQuantDataFeed(
                     dataname=code,
-                    fromdate=daily_from,
+                    fromdate=warmup_from,
                     todate=cfg.end,
                     period="1d",
                 ),
@@ -99,16 +116,20 @@ def _is_intraday(period: str) -> bool:
 
 def _preflight_intraday_range(cfg: BacktestConfig) -> None:
     """
-    分钟级别：提前探测可用数据范围，避免在 UI 里误跑超长区间导致“下载很久但最终无效/报错”。
+    分钟级别：提前探测可用数据范围，仅作为警告提示（不阻断执行）。
     """
-    from xtquant_data_feed import probe_available_range
+    from .xtquant_data_feed import probe_available_range
 
     req_start = cfg.start.strftime("%Y%m%d")
     req_end = cfg.end.strftime("%Y%m%d")
 
     ranges = {}
     for code in cfg.etf_pool:
-        r = probe_available_range(code, cfg.period)
+        try:
+            r = probe_available_range(code, cfg.period)
+        except Exception as exc:
+            r = None
+            print(f"[警告] 探测 {code} {cfg.period} 缓存区间失败：{exc}")
         ranges[code] = r
 
     starts = []
@@ -120,7 +141,8 @@ def _preflight_intraday_range(cfg: BacktestConfig) -> None:
         ends.append(r[1])
 
     if not starts or not ends:
-        raise RuntimeError(f"未探测到 {cfg.period} 可用数据（可能无权限/该周期不支持）")
+        print(f"[警告] 未探测到 {cfg.period} 缓存数据，将尝试下载...")
+        return
 
     # 字符串可能含 hhmmss，这里只比较日期部分
     def day8(x: str) -> str:
@@ -131,27 +153,38 @@ def _preflight_intraday_range(cfg: BacktestConfig) -> None:
 
     if req_start < avail_start_day or req_end > avail_end_day:
         detail = "\n".join([f"- {k}: {v[0]} ~ {v[1]}" for k, v in ranges.items() if v])
-        raise RuntimeError(
-            f"{cfg.period} 可用区间疑似受限（权限/客户端限制）。\n"
+        print(
+            f"[警告] {cfg.period} 缓存区间可能不足，将尝试下载补充...\n"
             f"请求区间: {req_start}~{req_end}\n"
-            f"当前可读区间(按探测): {avail_start_day}~{avail_end_day}\n"
-            f"{detail}\n"
-            f"建议：缩短区间或改用 5m/15m，或升级/补齐分钟历史数据权限。"
+            f"当前缓存区间: {avail_start_day}~{avail_end_day}\n"
+            f"{detail}"
         )
 
 
 def run_backtest(cfg: BacktestConfig, report_dir: Path) -> int:
-    cerebro = bt.Cerebro()
+    cerebro = bt.Cerebro(cheat_on_open=_is_intraday(cfg.period))
 
     if _is_intraday(cfg.period):
         _preflight_intraday_range(cfg)
+        # 分钟回测：在 next_open 中按 14:20 开盘下单，尽量对齐 JoinQuant 的“盘中下单”口径
+        try:
+            cerebro.broker.set_coo(True)
+        except Exception:
+            pass
+    else:
+        # 日线回测默认用“当日收盘价成交”（避免 Backtrader 默认的“次日开盘成交”，与 JoinQuant 14:20 调仓口径差异过大）
+        try:
+            cerebro.broker.set_coc(True)
+        except Exception:
+            pass
 
     _add_data_feeds(cerebro, cfg)
 
     cerebro.broker.setcash(cfg.cash)
-    cerebro.broker.addcommissioninfo(
-        JQMinCommission(commission=cfg.commission_rate, min_commission=cfg.min_commission)
-    )
+    cerebro.broker.addcommissioninfo(JQMinCommission(commission=cfg.commission_rate, min_commission=cfg.min_commission))
+    # JoinQuant: mmf（如 511880）默认手续费为 0
+    for mmf_code in ("511880.XSHG", "511010.XSHG"):
+        cerebro.broker.addcommissioninfo(JQMinCommission(commission=0.0, min_commission=0.0), name=mmf_code)
     # 设置滑点：0.01% 固定滑点
     cerebro.broker.set_slippage_perc(0.0001)
 
@@ -161,6 +194,10 @@ def run_backtest(cfg: BacktestConfig, report_dir: Path) -> int:
         benchmark=cfg.benchmark,
         min_trade_value=5000.0,
         trade_time=cfg.trade_time,
+        cash_buffer=0.0,
+        trade_start_date=cfg.start.date().isoformat(),
+        defensive_etf="511880.XSHG",  # 银华日利作为防御ETF
+        no_rebuy_after_stop=bool(cfg.no_rebuy_after_stop),
     )
 
     # analyzers
@@ -209,6 +246,9 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     parser.add_argument("--period", default="1d", help="xtquant 周期，例如 1d/1m/5m/15m/60m")
     parser.add_argument("--trade-time", default="14:20", help="分钟级别回测的调仓时间（HH:MM）")
     parser.add_argument("--warmup-days", default=90, type=int, help="分钟级别：为日线信号额外加载的预热天数")
+    parser.add_argument("--no-rebuy-after-stop", action="store_true", help="止损卖出后，当天禁止再次买入")
+    parser.add_argument("--commission-rate", default=0.0002, type=float, help="佣金费率（万二=0.0002）")
+    parser.add_argument("--min-commission", default=5.0, type=float, help="最低佣金（JoinQuant 默认 5 元）")
     parser.add_argument("--report-dir", type=Path, default=Path("../../docs/output"))
     args = parser.parse_args(list(argv) if argv is not None else None)
 
@@ -217,6 +257,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         "518880.XSHG",  # 黄金ETF
         "513100.XSHG",  # 纳指ETF
         "511220.XSHG",  # 城投债ETF
+        "511880.XSHG",  # 银华日利（防御ETF）
     )
 
     cfg = BacktestConfig(
@@ -228,8 +269,9 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         period=args.period,
         trade_time=args.trade_time,
         warmup_days=args.warmup_days,
-        commission_rate=0.0001,  # 万一
-        min_commission=0.5,      # 最低0.5元
+        no_rebuy_after_stop=bool(args.no_rebuy_after_stop),
+        commission_rate=args.commission_rate,
+        min_commission=args.min_commission,
     )
 
     report_dir = args.report_dir

@@ -22,11 +22,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Iterable
 
-from xtquant_env import ensure_xtquant
-
-ensure_xtquant()
-from xtquant import xtdata
-
+from .xtquant_env import import_xtdata
 
 PRESETS: dict[str, list[str]] = {
     # 恒生科技相关（A股场内ETF）
@@ -94,7 +90,7 @@ def _read_codes_file(path: str) -> list[str]:
 
 def _run_xtdata_call(code: str, timeout_s: int) -> tuple[bool, str]:
     snippet = (
-        "from xtquant_env import ensure_xtquant\n"
+        "from quant_etf_rotation.miniqmt.xtquant_env import ensure_xtquant\n"
         "ensure_xtquant()\n"
         "from xtquant import xtdata\n"
         "xtdata.enable_hello=False\n"
@@ -154,6 +150,7 @@ def main() -> int:
     codes.extend(args.codes or [])
     codes = _uniq_keep_order(codes)
 
+    xtdata = import_xtdata()
     xtdata.enable_hello = False
     xtdata.connect()
     print(f"[INFO] 数据目录: {xtdata.get_data_dir()}")
