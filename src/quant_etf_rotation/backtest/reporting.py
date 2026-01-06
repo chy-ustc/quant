@@ -19,25 +19,7 @@ from typing import Any, Optional
 
 import backtrader as bt
 
-# ETF 代码到名称的映射
-ETF_NAMES = {
-    "159915.XSHE": "创业板ETF",
-    "518880.XSHG": "黄金ETF",
-    "513100.XSHG": "纳指ETF",
-    "511220.XSHG": "城投债ETF",
-    "511880.XSHG": "银华日利",
-    "510300.XSHG": "沪深300ETF",
-    "510500.XSHG": "中证500ETF",
-    "510050.XSHG": "上证50ETF",
-    "513500.XSHG": "标普500ETF",
-    "159920.XSHE": "恒生ETF",
-    "588000.XSHG": "科创50ETF",
-}
-
-
-def get_etf_name(code: str) -> str:
-    """获取 ETF 名称，未知代码返回代码本身"""
-    return ETF_NAMES.get(code, code)
+from .constants import get_etf_name
 
 
 @dataclass(frozen=True)

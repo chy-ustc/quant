@@ -21,23 +21,8 @@ from typing import Optional
 
 import backtrader as bt
 
+from .constants import get_etf_name
 from .etf_rotation_engine import MomentumMetrics, compute_momentum_metrics_from_closes
-
-# ETF 代码到名称的映射
-ETF_NAMES = {
-    "159915.XSHE": "创业板ETF",
-    "518880.XSHG": "黄金ETF",
-    "513100.XSHG": "纳指ETF",
-    "511220.XSHG": "城投债ETF",
-    "511880.XSHG": "银华日利",
-    "510300.XSHG": "沪深300ETF",
-    "510500.XSHG": "中证500ETF",
-}
-
-
-def _get_etf_name(code: str) -> str:
-    """获取 ETF 名称"""
-    return ETF_NAMES.get(code, code.split(".")[0])
 
 
 class ETFRotationStrategy(bt.Strategy):
@@ -403,7 +388,7 @@ class ETFRotationStrategy(bt.Strategy):
         if o is not None:
             self.open_orders.add(o.ref)
         px = self._previous_bar_close(data) if self.use_intraday else float(data.close[0])
-        self.log(f"卖出下单：{code} {_get_etf_name(code)} px={px:.3f}")
+        self.log(f"卖出下单：{code} {get_etf_name(code)} px={px:.3f}")
 
     def _buy_target(self, code: str):
         if code not in self.trade_data:
@@ -416,7 +401,7 @@ class ETFRotationStrategy(bt.Strategy):
             except Exception:
                 today = None
             if self.stopout_date == today:
-                self.log(f"止损后当日禁买：{code} {_get_etf_name(code)}")
+                self.log(f"止损后当日禁买：{code} {get_etf_name(code)}")
                 return
 
         data = self.trade_data[code]
@@ -454,7 +439,7 @@ class ETFRotationStrategy(bt.Strategy):
         o = self.buy(data=data, size=size)
         if o is not None:
             self.open_orders.add(o.ref)
-        self.log(f"买入下单：{code} {_get_etf_name(code)} size={size} price={price:.3f} cash={cash:.2f}")
+        self.log(f"买入下单：{code} {get_etf_name(code)} size={size} price={price:.3f} cash={cash:.2f}")
 
     def _close_all(self):
         if self.current_holding:
@@ -491,9 +476,9 @@ class ETFRotationStrategy(bt.Strategy):
             if order.isbuy():
                 self.current_holding = order.data._name
                 self.entry_price = float(order.executed.price)
-                self.log(f"买入成交：{order.data._name} {_get_etf_name(order.data._name)} price={order.executed.price:.3f} size={order.executed.size}")
+                self.log(f"买入成交：{order.data._name} {get_etf_name(order.data._name)} price={order.executed.price:.3f} size={order.executed.size}")
             else:
-                self.log(f"卖出成交：{order.data._name} {_get_etf_name(order.data._name)} price={order.executed.price:.3f} size={order.executed.size}")
+                self.log(f"卖出成交：{order.data._name} {get_etf_name(order.data._name)} price={order.executed.price:.3f} size={order.executed.size}")
                 self.current_holding = None
                 self.entry_price = 0.0
                 if self.pending_buy:
