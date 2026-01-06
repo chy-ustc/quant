@@ -11,7 +11,10 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
+import subprocess
 import sys
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -95,3 +98,48 @@ def import_xtdata():
             "无法导入 xtquant：请先设置环境变量 XTQUANT_PATH（指向包含 xtquant/ 的目录），或确认 xtquant 已安装在当前 Python 环境。"
             + hint
         ) from exc
+
+
+@dataclass(frozen=True)
+class SnippetResult:
+    """子进程执行 xtdata 代码片段的结果。"""
+
+    success: bool
+    returncode: int
+    stdout: str
+    stderr: str
+    elapsed_s: float
+
+
+def run_xtdata_snippet(snippet: str, timeout_s: int = 120) -> SnippetResult:
+    """
+    在子进程中执行 xtdata 相关代码片段，返回结构化结果。
+
+    用于隔离执行，避免某些接口卡死导致主进程挂住。
+    snippet 应使用绝对导入（如 from quant_etf_rotation.miniqmt.xtquant_env import ...）。
+    """
+    t0 = time.time()
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", snippet],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+        )
+    except subprocess.TimeoutExpired:
+        return SnippetResult(
+            success=False,
+            returncode=-1,
+            stdout="",
+            stderr=f"timeout after {timeout_s}s",
+            elapsed_s=time.time() - t0,
+        )
+
+    elapsed = time.time() - t0
+    return SnippetResult(
+        success=(proc.returncode == 0),
+        returncode=proc.returncode,
+        stdout=(proc.stdout or "").strip(),
+        stderr=(proc.stderr or "").strip(),
+        elapsed_s=elapsed,
+    )

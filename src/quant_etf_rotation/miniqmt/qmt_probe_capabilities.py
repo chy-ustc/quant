@@ -10,12 +10,9 @@
 from __future__ import annotations
 
 import argparse
-import subprocess
-import sys
-import time
 from datetime import date, timedelta
 
-from .xtquant_env import import_xtdata
+from .xtquant_env import import_xtdata, run_xtdata_snippet
 
 
 def _yyyymmdd(d: date) -> str:
@@ -29,7 +26,7 @@ def _ts(d: date, hhmmss: str) -> str:
 def _try_download_and_read(code: str, period: str, start_time: str, end_time: str, timeout_s: int) -> tuple[bool, str]:
     # 使用子进程隔离，避免某些接口卡死导致整个探测脚本挂住
     snippet = f"""
-from .xtquant_env import ensure_xtquant
+from quant_etf_rotation.miniqmt.xtquant_env import ensure_xtquant
 ensure_xtquant()
 from xtquant import xtdata
 import math
@@ -63,26 +60,13 @@ else:
         raise SystemExit(2)
     print(f"bars={{df.shape[1]}} last={{last_col}} close={{last_v}}")
 """
-    t0 = time.time()
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-c", snippet],
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-        )
-    except subprocess.TimeoutExpired:
-        return False, f"timeout after {timeout_s}s"
-
-    dt = time.time() - t0
-    out = (proc.stdout or "").strip()
-    err = (proc.stderr or "").strip()
-    if proc.returncode == 0:
-        return True, f"{out} ({dt:.1f}s)"
-    if proc.returncode == 2:
-        return False, f"download ok, but read empty ({dt:.1f}s)"
-    tail = err.splitlines()[-1] if err else "unknown error"
-    return False, f"{tail} ({dt:.1f}s)"
+    result = run_xtdata_snippet(snippet, timeout_s=timeout_s)
+    if result.success:
+        return True, f"{result.stdout} ({result.elapsed_s:.1f}s)"
+    if result.returncode == 2:
+        return False, f"download ok, but read empty ({result.elapsed_s:.1f}s)"
+    tail = result.stderr.splitlines()[-1] if result.stderr else "unknown error"
+    return False, f"{tail} ({result.elapsed_s:.1f}s)"
 
 
 def main() -> int:
@@ -171,24 +155,12 @@ def main() -> int:
             "xtdata.connect()\n"
             f"{call}\n"
         )
-        t0 = time.time()
-        try:
-            proc = subprocess.run(
-                [sys.executable, "-c", snippet],
-                capture_output=True,
-                text=True,
-                timeout=args.timeout,
-            )
-        except subprocess.TimeoutExpired:
-            print(f"- {name}: FAIL timeout after {args.timeout}s")
-            continue
-        dt = time.time() - t0
-        if proc.returncode == 0:
-            print(f"- {name}: OK ({dt:.1f}s)")
+        result = run_xtdata_snippet(snippet, timeout_s=args.timeout)
+        if result.success:
+            print(f"- {name}: OK ({result.elapsed_s:.1f}s)")
         else:
-            err = (proc.stderr or "").strip()
-            tail = err.splitlines()[-1] if err else "unknown error"
-            print(f"- {name}: FAIL {tail} ({dt:.1f}s)")
+            tail = result.stderr.splitlines()[-1] if result.stderr else "unknown error"
+            print(f"- {name}: FAIL {tail} ({result.elapsed_s:.1f}s)")
 
     return 0
 

@@ -16,13 +16,11 @@
 from __future__ import annotations
 
 import argparse
-import subprocess
-import sys
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Iterable
 
-from .xtquant_env import import_xtdata
+from .xtquant_env import import_xtdata, run_xtdata_snippet
 
 PRESETS: dict[str, list[str]] = {
     # 恒生科技相关（A股场内ETF）
@@ -97,19 +95,9 @@ def _run_xtdata_call(code: str, timeout_s: int) -> tuple[bool, str]:
         "xtdata.connect()\n"
         f"{code}\n"
     )
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-c", snippet],
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-        )
-    except subprocess.TimeoutExpired:
-        return False, f"timeout after {timeout_s}s"
-    out = (proc.stdout or "").strip()
-    err = (proc.stderr or "").strip()
-    msg = out if out else err
-    return proc.returncode == 0, msg
+    result = run_xtdata_snippet(snippet, timeout_s=timeout_s)
+    msg = result.stdout if result.stdout else result.stderr
+    return result.success, msg
 
 def _download_extras(timeout_s: int) -> None:
     # 部分接口在 miniQMT 轻量客户端可能不支持（会提示升级投研版/更新客户端）
