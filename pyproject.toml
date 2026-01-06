@@ -8,6 +8,9 @@ dependencies = [
     "pandas>=1.5.0",
     "numpy>=1.21.0",
     "matplotlib>=3.5.0",
+    "openpyxl>=3.1.0",
+    "defusedxml>=0.7.1",
+    "python-dotenv>=1.0.0",
 ]
 
 [project.optional-dependencies]
@@ -16,10 +19,62 @@ webui = [
     "plotly>=5.18.0",
 ]
 
+[project.scripts]
+quant-backtest = "quant_etf_rotation.backtest.run_backtest:main"
+quant-trading = "quant_etf_rotation.trading.run_trading:main"
+quant-review = "quant_etf_rotation.trading.run_review:main"
+qmt-download = "quant_etf_rotation.miniqmt.qmt_download:main"
+qmt-probe = "quant_etf_rotation.miniqmt.qmt_probe_capabilities:main"
+qmt-download-common = "quant_etf_rotation.miniqmt.download_common_data:main"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["quant_etf_rotation*"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py39"
+exclude = [
+    "research",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
 ignore = ["E501"]
+
+[project.optional-dependencies.dev]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-cov>=4.1.0",
+    "mypy>=1.5.0",
+    "pre-commit>=3.4.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"
+
+[tool.mypy]
+python_version = "3.9"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+
+[tool.coverage.run]
+source = ["src/quant_etf_rotation"]
+omit = ["*/tests/*"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+]
