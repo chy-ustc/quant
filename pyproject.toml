@@ -23,7 +23,7 @@ webui = [
 quant-backtest = "quant_etf_rotation.backtest.run_backtest:main"
 quant-trading = "quant_etf_rotation.trading.run_trading:main"
 quant-review = "quant_etf_rotation.trading.run_review:main"
-qmt-download = "quant_etf_rotation.miniqmt.download_common_data:main"
+qmt-download = "quant_etf_rotation.miniqmt.qmt_download:main"
 qmt-probe = "quant_etf_rotation.miniqmt.qmt_probe_capabilities:main"
 qmt-download-common = "quant_etf_rotation.miniqmt.download_common_data:main"
 

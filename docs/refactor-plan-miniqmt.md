@@ -137,10 +137,9 @@ __all__ = [
 - `qmt-download` → `qmt_download:main` (简化版)
 - `qmt-download-common` → `download_common_data:main` (完整版)
 
-**策略**: 保留 `qmt-download` 作为别名，指向 `download_common_data:main`
-- 删除 `qmt_download.py` 文件
-- 更新 `pyproject.toml`: `qmt-download` → `download_common_data:main`
-- 保留 `qmt-download-common` 不变（向后兼容）
+**策略**: 保留 `qmt-download`（简化版）以兼容位置参数；`qmt-download-common` 提供完整版参数
+- `qmt-download` → `qmt_download:main`（兼容 `qmt-download 000001.SZ --period 1d`）
+- `qmt-download-common` → `download_common_data:main`（使用 `--preset/--file/--extras` 等扩展能力）
 
 ### 子进程函数设计修订
 
@@ -170,8 +169,8 @@ Codex 建议考虑 lazy export 避免导入时加载 pandas/numpy。
 
 ### 迁移步骤
 
-1. 更新 `pyproject.toml`，将 `qmt-download` 指向 `download_common_data:main`
-2. 删除 `qmt_download.py`
+1. 更新 `pyproject.toml`，将 `qmt-download` 指向 `qmt_download:main`
+2. 保留/新增 `qmt_download.py`
 3. 重新安装包: `pip install -e .`
 
 ### 回滚方案
