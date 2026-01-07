@@ -12,6 +12,7 @@ from typing import Optional
 
 import pandas as pd
 
+from ..core.instrument_names import update_instrument_name
 from .xtquant_env import import_xtdata
 
 
@@ -55,6 +56,8 @@ class DataFetcher:
     def download_history(self, code: str, period: str = "1d", start_time: str = "") -> None:
         self.connect()
         self._xtdata.download_history_data(code, period, start_time=start_time)
+        # 自动更新名称缓存
+        self._update_name_cache(code)
 
     def get_kline_data(self, code: str, period: str = "1d", count: int = 300) -> pd.DataFrame:
         self.connect()
@@ -105,3 +108,23 @@ class DataFetcher:
             amount=float(tick.get("amount", 0.0) or 0.0),
             time=str(tick.get("time", "") or ""),
         )
+
+    def get_instrument_name(self, code: str) -> Optional[str]:
+        """获取合约名称（股票/ETF名称）"""
+        self.connect()
+        try:
+            detail = self._xtdata.get_instrument_detail(code)
+            if detail:
+                return str(detail.get("InstrumentName", "") or "")
+        except Exception:
+            pass
+        return None
+
+    def _update_name_cache(self, code: str) -> None:
+        """更新合约名称到缓存"""
+        try:
+            name = self.get_instrument_name(code)
+            if name:
+                update_instrument_name(code, name)
+        except Exception:
+            pass

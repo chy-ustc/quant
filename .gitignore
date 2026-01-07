@@ -48,6 +48,9 @@ data/
 *.xlsx
 *.db
 
+# Instrument name cache
+.instrument_names.json
+
 # Backtest outputs
 docs/output/
 docs/output_demo/

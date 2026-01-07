@@ -714,11 +714,13 @@ def cmd_status(args) -> int:
     print(f"[ASSET] cash={snap.cash:.2f} positions={len(snap.positions)}")
     for code, vol in sorted(snap.positions.items()):
         avg = snap.avg_price.get(code, 0.0)
-        print(f"- {code}: volume={vol} avg_price={avg:.4f}")
+        name = get_etf_name(code)
+        print(f"- {name}({code}): volume={vol} avg_price={avg:.4f}")
     lines = [f"[ASSET] cash={snap.cash:.2f} positions={len(snap.positions)}"]
     for code, vol in sorted(snap.positions.items()):
         avg = snap.avg_price.get(code, 0.0)
-        lines.append(f"- {code}: volume={vol} avg_price={avg:.4f}")
+        name = get_etf_name(code)
+        lines.append(f"- {name}({code}): volume={vol} avg_price={avg:.4f}")
     _notify(args, "\n".join(lines))
     return 0
 
@@ -996,11 +998,13 @@ def cmd_rebalance(args) -> int:
         snap = _query_account_snapshot(trader, account)
         current = _pick_single_holding(snap.positions, pool_xt=pool_xt)
 
-        print(f"[HOLDING] current={current!r} target={target_xt!r}")
+        current_name = get_etf_name(current) if current else "空仓"
+        target_name = get_etf_name(target_xt) if target_xt else "空仓"
+        print(f"[HOLDING] current={current_name}({current}) target={target_name}({target_xt})")
 
         if not args.place_orders:
             print("[DRYRUN] orders not sent (add --place-orders to submit).")
-            _notify(args, f"[DRYRUN] current={current!r} target={target_xt!r}")
+            _notify(args, f"[DRYRUN] current={current_name}({current}) target={target_name}({target_xt})")
             return 0
 
         strategy_name = str(args.strategy_name or "etf_rotation")
