@@ -3,7 +3,17 @@
 """更新合约名称缓存"""
 
 import sys
-sys.path.insert(0, ".")
+from pathlib import Path
+
+# 加载 .env
+root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root))
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(root / ".env")
+except ImportError:
+    pass
 
 from src.quant_etf_rotation.miniqmt.data_fetcher import DataFetcher
 
@@ -20,8 +30,7 @@ for code in pool:
         print(f"  -> Error: {e}")
 
 # 检查缓存文件
-from pathlib import Path
-cache_file = Path(".instrument_names.json")
+cache_file = root / ".instrument_names.json"
 if cache_file.exists():
     print(f"\nCache file created: {cache_file}")
     print(cache_file.read_text(encoding="utf-8"))
