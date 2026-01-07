@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""更新合约名称缓存 - 拉取全量 ETF"""
+"""更新合约名称缓存 - 拉取全量 ETF + 股票"""
 
 import sys
 from pathlib import Path
@@ -20,30 +20,38 @@ from src.quant_etf_rotation.core.instrument_names import update_instrument_name
 
 xtdata = import_xtdata()
 
-# 获取沪深 ETF 列表
-etf_list = xtdata.get_stock_list_in_sector("沪深ETF") or []
-print(f"Found {len(etf_list)} ETFs")
+# 要拉取的板块列表
+sectors = [
+    "沪深ETF",
+    "沪深A股",
+]
 
-# 批量获取名称并更新缓存
+total = 0
 success = 0
-for code in etf_list:
-    try:
-        detail = xtdata.get_instrument_detail(code)
-        if detail:
-            name = detail.get("InstrumentName", "")
-            if name:
-                update_instrument_name(code, name)
-                success += 1
-    except Exception as e:
-        print(f"Error {code}: {e}")
 
-print(f"Updated {success}/{len(etf_list)} ETF names")
+for sector in sectors:
+    stock_list = xtdata.get_stock_list_in_sector(sector) or []
+    print(f"[{sector}] Found {len(stock_list)} instruments")
+    total += len(stock_list)
+
+    for code in stock_list:
+        try:
+            detail = xtdata.get_instrument_detail(code)
+            if detail:
+                name = detail.get("InstrumentName", "")
+                if name:
+                    update_instrument_name(code, name)
+                    success += 1
+        except Exception as e:
+            print(f"Error {code}: {e}")
+
+print(f"\nTotal: Updated {success}/{total} names")
 
 # 检查缓存文件
 cache_file = root / ".instrument_names.json"
 if cache_file.exists():
     import json
     data = json.loads(cache_file.read_text(encoding="utf-8"))
-    print(f"\nCache file: {len(data)} entries")
+    print(f"Cache file: {len(data)} entries")
 else:
-    print("\nCache file not found!")
+    print("Cache file not found!")
